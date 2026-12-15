@@ -87,7 +87,7 @@ fn holds_scan(cos: &pdfcraft_cos::Document, form: pdfcraft_cos::ObjRef, points: 
     let Some(picture) = crate::copy_image::picture_in_form(cos, form) else { return false };
     let obj = cos.get(picture);
     let pdfcraft_cos::Object::Stream(s) = &*obj else { return false };
-    let px = |k: &[u8]| s.dict.int(k).unwrap_or(0).max(0) as f64;
+    let px = |k: &[u8]| crate::copy_image::int_of(cos, &s.dict, k).unwrap_or(0).max(0) as f64;
     let per_point = MIN_FORM_DPI / 72.0;
     px(b"Width") * px(b"Height") >= points * per_point * per_point
 }
@@ -186,10 +186,14 @@ impl Session {
         if !ocr::available() {
             return Vec::new();
         }
-        let (Ok(engine), Some(job)) = (ocr::engine(), self.ocr_job(id, &[page], ocr::OcrSettings::default())) else {
+        let settings = ocr::OcrSettings::default();
+        let Some(job) = self.ocr_job(id, &[page], settings.clone()) else {
             return Vec::new();
         };
-        job.run(&engine, |_, _| true)
+        let Ok(recognizers) = ocr::recognizers(&settings) else {
+            return Vec::new();
+        };
+        job.run(&recognizers, |_, _| true)
             .into_iter()
             .flat_map(|p| p.words)
             .filter_map(|w| {
